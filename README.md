@@ -78,6 +78,43 @@ with its client certificate and no bearer token. Payments owns the file. The Go 
 | `ReserveAndSign` | Checks a seller's 402, reserves the amount and signs the transfer |
 | `ReportOutcome` | Reports the seller's answer to a paid attempt, as hints only |
 
+## All calls
+
+Every call in the `.proto` files, by service. The file is the source of truth; the tables above
+explain only some calls.
+
+| Service | Calls | Names |
+| --- | --- | --- |
+| `X402SignerService` | 2 | `ReserveAndSign`, `ReportOutcome` |
+| `EdgeService` | 10 | `ResolvePreview`, `RepairPreview`, `OpenTransfer`, `ReadTransfer`, `WriteTransfer`, `EndTransfer`, `DeliverHook`, `ReportEdgeUsage`, `CheckEdgeLeases`, `WatchEdgeEvents` |
+| `SecretsRouteService` | 4 | `GetSecretLink`, `SubmitSecretLink`, `GetBridgeSealingKey`, `PutBridgeSecret` |
+| `SshGatewayService` | 8 | `AuthorizeSshKey`, `AcquireSshConnection`, `RenewSshConnection`, `ReleaseSshConnection`, `OpenSshUpstream`, `CheckSshGrants`, `ReportSshUsage`, `WatchSshEvents` |
+| `EgressService` | 5 | `ResolveTunnel`, `ReportEgressUsage`, `CheckEgressLeases`, `WatchEgressEvents`, `AppendX402Events` |
+| `SessionPageService` | 3 | `GetSessionRecord`, `DeleteSessionRecord`, `WatchSessionJob` |
+| `OperatorService` | 16 | `BlockWallet`, `UnblockWallet`, `GetWallet`, `ListWallets`, `FindPlacement`, `EndPlacement`, `RevokePreview`, `ListSignals`, `ListProviders`, `StartBench`, `ReportStarts`, `GetEstimate`, `GetSessionHold`, `ListPools`, `DrainPool`, `ListImageUse` |
+| `PaymentsService` | 5 | `CheckPayer`, `GetOrder`, `LookupPlacement`, `AppendAllowanceEvent`, `AppendX402Resolved` |
+| `SandboxRouterService` | 33 | `Estimate`, `PricePackage`, `CreatePlacement`, `GetPlacement`, `WatchPlacement`, `ExtendPlacement`, `CheckExtendPlacement`, `ListExtensions`, `StopPlacement`, `Exec`, `WatchJob`, `CancelJob`, `ReadFile`, `WriteFile`, `ListFiles`, `CreatePreview`, `CreateTransfer`, `AddSshKey`, `RemoveSshKey`, `CreateSecretLink`, `CreateSecretPutGrant`, `GetSecretSealingKey`, `PutSecret`, `ListSecrets`, `DeleteSecret`, `FetchSource`, `CheckX402`, `EnableX402`, `ListX402`, `AppendSessionEvents`, `RotateSessionLink`, `Reserve`, `ReleaseReservation` |
+
+`PricePackageRequest` takes `estimate_id` (3), the `Estimate` whose locked price `PricePackage`
+returns while the quote holds. It came in with commit 161224b.
+
+## Changing the contract
+
+Every service builds from these files, so a change reaches all of them. Follow these steps.
+
+1. Edit the `.proto` file. Add a new field with the next free number. Add a new call or message
+   rather than change an old one.
+2. Never change a field's number or type. Never reuse a number that was removed: reserve it with
+   `reserved 7;` and reserve its name too. A peer that does not send a new field must still work.
+3. Regenerate the Go and TypeScript code with `make generate` (see "Generating" and "TypeScript").
+   Run `pnpm install` first. Commit the files under `gen/`.
+4. Run `make test`, `make lint` and `make build`. Check that the test vectors still pass.
+5. Rebuild each consumer from a checkout that holds the new contract: `bugnet-router` and
+   `bugnet-edges` (Go), then `bugnet-gateway` and `bugnet-payments` (TypeScript, through the
+   `@bugnet/proto` link). `bugnet-run` does not import this package.
+6. Deploy the receiving side before the sending side, so a peer never gets a field it does not
+   know.
+
 ## Generating
 
 `make generate` runs `buf generate`. It writes the Go packages to `gen/go` with `protoc-gen-go`
