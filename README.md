@@ -142,7 +142,7 @@ package from a sibling checkout:
 ```json
 "dependencies": {
   "@bufbuild/protobuf": "2.16.0",
-  "@bugnet/proto": "link:../bugnet-proto"
+  "@bugnet/proto": "link:../proto"
 }
 ```
 
