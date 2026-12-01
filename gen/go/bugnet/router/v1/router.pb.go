@@ -1229,6 +1229,12 @@ type PackageOption struct {
 	ExtensionPackageId string `protobuf:"bytes,10,opt,name=extension_package_id,json=extensionPackageId,proto3" json:"extension_package_id,omitempty"`
 	// price_micros plus the extensions needed
 	TotalPriceMicros int64 `protobuf:"varint,11,opt,name=total_price_micros,json=totalPriceMicros,proto3" json:"total_price_micros,omitempty"`
+	// Estimate only: the window covering the floor, rounded up to the package's minutes and capped
+	WindowMinutes uint32 `protobuf:"varint,12,opt,name=window_minutes,json=windowMinutes,proto3" json:"window_minutes,omitempty"`
+	// Estimate only: the price of a start of window_minutes
+	WindowPriceMicros int64 `protobuf:"varint,13,opt,name=window_price_micros,json=windowPriceMicros,proto3" json:"window_price_micros,omitempty"`
+	// The longest window a server for this package can take now, 0 when none is free
+	MaxWindowMinutes uint32 `protobuf:"varint,14,opt,name=max_window_minutes,json=maxWindowMinutes,proto3" json:"max_window_minutes,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1336,6 +1342,27 @@ func (x *PackageOption) GetExtensionPackageId() string {
 func (x *PackageOption) GetTotalPriceMicros() int64 {
 	if x != nil {
 		return x.TotalPriceMicros
+	}
+	return 0
+}
+
+func (x *PackageOption) GetWindowMinutes() uint32 {
+	if x != nil {
+		return x.WindowMinutes
+	}
+	return 0
+}
+
+func (x *PackageOption) GetWindowPriceMicros() int64 {
+	if x != nil {
+		return x.WindowPriceMicros
+	}
+	return 0
+}
+
+func (x *PackageOption) GetMaxWindowMinutes() uint32 {
+	if x != nil {
+		return x.MaxWindowMinutes
 	}
 	return 0
 }
@@ -1841,7 +1868,9 @@ type PricePackageRequest struct {
 	PackageId    string                 `protobuf:"bytes,1,opt,name=package_id,json=packageId,proto3" json:"package_id,omitempty"`
 	Requirements *Requirements          `protobuf:"bytes,2,opt,name=requirements,proto3" json:"requirements,omitempty"`
 	// The Estimate this price was quoted in, whose locked price it returns while the quote holds
-	EstimateId    string `protobuf:"bytes,3,opt,name=estimate_id,json=estimateId,proto3" json:"estimate_id,omitempty"`
+	EstimateId string `protobuf:"bytes,3,opt,name=estimate_id,json=estimateId,proto3" json:"estimate_id,omitempty"`
+	// Paid minutes of the start, a multiple of the package's minutes; 0 means the package's own
+	Minutes       uint32 `protobuf:"varint,4,opt,name=minutes,proto3" json:"minutes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1895,6 +1924,13 @@ func (x *PricePackageRequest) GetEstimateId() string {
 		return x.EstimateId
 	}
 	return ""
+}
+
+func (x *PricePackageRequest) GetMinutes() uint32 {
+	if x != nil {
+		return x.Minutes
+	}
+	return 0
 }
 
 type PricePackageResponse struct {
@@ -6726,7 +6762,7 @@ const file_bugnet_router_v1_router_proto_rawDesc = "" +
 	"\x03ssh\x18\x01 \x01(\bR\x03ssh\x12\x18\n" +
 	"\apreview\x18\x02 \x01(\bR\apreview\x12\x10\n" +
 	"\x03gpu\x18\x03 \x01(\bR\x03gpu\x12\x18\n" +
-	"\asecrets\x18\x04 \x01(\bR\asecrets\"\xcc\x03\n" +
+	"\asecrets\x18\x04 \x01(\bR\asecrets\"\xd1\x04\n" +
 	"\rPackageOption\x12\x1d\n" +
 	"\n" +
 	"package_id\x18\x01 \x01(\tR\tpackageId\x129\n" +
@@ -6740,7 +6776,10 @@ const file_bugnet_router_v1_router_proto_rawDesc = "" +
 	"\bshort_on\x18\t \x03(\x0e2\x1b.bugnet.router.v1.DimensionR\ashortOn\x120\n" +
 	"\x14extension_package_id\x18\n" +
 	" \x01(\tR\x12extensionPackageId\x12,\n" +
-	"\x12total_price_micros\x18\v \x01(\x03R\x10totalPriceMicros\"\xbd\x02\n" +
+	"\x12total_price_micros\x18\v \x01(\x03R\x10totalPriceMicros\x12%\n" +
+	"\x0ewindow_minutes\x18\f \x01(\rR\rwindowMinutes\x12.\n" +
+	"\x13window_price_micros\x18\r \x01(\x03R\x11windowPriceMicros\x12,\n" +
+	"\x12max_window_minutes\x18\x0e \x01(\rR\x10maxWindowMinutes\"\xbd\x02\n" +
 	"\x0fEstimateRequest\x12B\n" +
 	"\frequirements\x18\x01 \x01(\v2\x1e.bugnet.router.v1.RequirementsR\frequirements\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x126\n" +
@@ -6784,13 +6823,14 @@ const file_bugnet_router_v1_router_proto_rawDesc = "" +
 	"\n" +
 	"confidence\x18\v \x01(\x0e2\x1c.bugnet.router.v1.ConfidenceR\n" +
 	"confidence\x12\x18\n" +
-	"\apartial\x18\f \x01(\bR\apartial\"\x99\x01\n" +
+	"\apartial\x18\f \x01(\bR\apartial\"\xb3\x01\n" +
 	"\x13PricePackageRequest\x12\x1d\n" +
 	"\n" +
 	"package_id\x18\x01 \x01(\tR\tpackageId\x12B\n" +
 	"\frequirements\x18\x02 \x01(\v2\x1e.bugnet.router.v1.RequirementsR\frequirements\x12\x1f\n" +
 	"\vestimate_id\x18\x03 \x01(\tR\n" +
-	"estimateId\"O\n" +
+	"estimateId\x12\x18\n" +
+	"\aminutes\x18\x04 \x01(\rR\aminutes\"O\n" +
 	"\x14PricePackageResponse\x127\n" +
 	"\x06option\x18\x01 \x01(\v2\x1f.bugnet.router.v1.PackageOptionR\x06option\"\xb3\x01\n" +
 	"\fSandboxImage\x12\x18\n" +

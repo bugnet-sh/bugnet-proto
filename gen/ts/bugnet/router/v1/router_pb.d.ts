@@ -150,6 +150,27 @@ export declare type PackageOption = Message<"bugnet.router.v1.PackageOption"> & 
    * @generated from field: int64 total_price_micros = 11;
    */
   totalPriceMicros: bigint;
+
+  /**
+   * Estimate only: the window covering the floor, rounded up to the package's minutes and capped
+   *
+   * @generated from field: uint32 window_minutes = 12;
+   */
+  windowMinutes: number;
+
+  /**
+   * Estimate only: the price of a start of window_minutes
+   *
+   * @generated from field: int64 window_price_micros = 13;
+   */
+  windowPriceMicros: bigint;
+
+  /**
+   * The longest window a server for this package can take now, 0 when none is free
+   *
+   * @generated from field: uint32 max_window_minutes = 14;
+   */
+  maxWindowMinutes: number;
 };
 
 /**
@@ -441,6 +462,13 @@ export declare type PricePackageRequest = Message<"bugnet.router.v1.PricePackage
    * @generated from field: string estimate_id = 3;
    */
   estimateId: string;
+
+  /**
+   * Paid minutes of the start, a multiple of the package's minutes; 0 means the package's own
+   *
+   * @generated from field: uint32 minutes = 4;
+   */
+  minutes: number;
 };
 
 /**
