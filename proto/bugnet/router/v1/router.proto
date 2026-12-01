@@ -89,7 +89,7 @@ message PackageOption {
   uint32 minutes = 3;
   int64 price_micros = 4;
   bool available = 5;
-  // no_candidate, feature_unavailable or internal, in ListExtensions not_ready or exceeds_lifetime
+  // no_candidate, feature_unavailable, internal, exceeds_lifetime, or not_ready in ListExtensions
   string unavailable_reason = 6;
   // The package covers the floor, counting the extensions below
   bool fits = 7;

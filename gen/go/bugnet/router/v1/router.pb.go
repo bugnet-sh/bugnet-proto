@@ -1217,7 +1217,7 @@ type PackageOption struct {
 	Minutes     uint32                 `protobuf:"varint,3,opt,name=minutes,proto3" json:"minutes,omitempty"`
 	PriceMicros int64                  `protobuf:"varint,4,opt,name=price_micros,json=priceMicros,proto3" json:"price_micros,omitempty"`
 	Available   bool                   `protobuf:"varint,5,opt,name=available,proto3" json:"available,omitempty"`
-	// no_candidate, feature_unavailable or internal, in ListExtensions not_ready or exceeds_lifetime
+	// no_candidate, feature_unavailable, internal, exceeds_lifetime, or not_ready in ListExtensions
 	UnavailableReason string `protobuf:"bytes,6,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
 	// The package covers the floor, counting the extensions below
 	Fits bool `protobuf:"varint,7,opt,name=fits,proto3" json:"fits,omitempty"`

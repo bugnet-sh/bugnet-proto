@@ -98,6 +98,14 @@ explain only some calls.
 `PricePackageRequest` takes `estimate_id` (3), the `Estimate` whose locked price `PricePackage`
 returns while the quote holds. It came in with commit 161224b.
 
+`PricePackageRequest.minutes` (4) asks the price of a start of that many paid minutes, a window: a
+multiple of the package's minutes, 0 for the package's own. `PackageOption` carries the window in
+`window_minutes` (12) and `window_price_micros` (13), filled by `Estimate` alone, and
+`max_window_minutes` (14), the longest window a free server takes now. A start's
+`unavailable_reason` is `no_candidate`, `feature_unavailable`, `internal` or `exceeds_lifetime`,
+the last for a `PricePackage` whose `minutes` is past the package's longest window. In
+`ListExtensions` it is `not_ready` or `exceeds_lifetime`. These fields came in with commit b9e2fd9.
+
 ## Changing the contract
 
 Every service builds from these files, so a change reaches all of them. Follow these steps.

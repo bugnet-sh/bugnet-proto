@@ -110,7 +110,7 @@ export declare type PackageOption = Message<"bugnet.router.v1.PackageOption"> & 
   available: boolean;
 
   /**
-   * no_candidate, feature_unavailable or internal, in ListExtensions not_ready or exceeds_lifetime
+   * no_candidate, feature_unavailable, internal, exceeds_lifetime, or not_ready in ListExtensions
    *
    * @generated from field: string unavailable_reason = 6;
    */
