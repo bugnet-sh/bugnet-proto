@@ -86,16 +86,17 @@ HTTP/2 and TLS 1.3. The daemon lives in bugnet-router's `host` module, and the r
 adapter is its client. The Go code is in `gen/go/bugnet/host/v1` (package `hostv1`, with
 `hostv1connect`). The file imports no other Bugnet file.
 
-No call sends a bearer token. Each caller shows a client certificate from the daemon's own CA, and
-the daemon's `host.toml` pins each identity's certificate SHA-256, so a certificate the CA signed
-but no pin names is refused. Each identity is bound to one deployment and to where it may call
+No call sends a bearer token. A network caller shows a client certificate from the daemon's own
+CA, and the daemon's `host.toml` pins each identity's certificate SHA-256, so a certificate the CA
+signed but no pin names is refused. The `lab` identity reaches the core over its root-only socket,
+with no client certificate. Each identity is bound to one deployment and to where it may call
 from, and sees only the VMs it made.
 
 | Identity | Caller | Deployment | Reaches the core from | Rights |
 | --- | --- | --- | --- | --- |
-| `self-client` | router-api and router-worker, through the `self` adapter | `main` | The production VPS's address alone | Every call. `Host` answers for the whole server, problem lines included |
+| `self-client` | router-api and router-worker, through the `self` adapter | `main` | The production VPS's address alone | Every call. `PutGateCertificate` and the host-wide parts of `Host`, the other identities' counts and the problem lines, answer it alone |
 | `dev-client` | The router's live tests | `dev` | A live `dev_sources` entry alone | Its own VMs, up to its cap in `host.toml` (2). `Host` answers its own count and the free capacity, with no problem lines. Never `PutGateCertificate` |
-| `lab` | `bugnet-hostctl lab` on the server | `lab` | The core's root-only socket, never the network | Its own VMs, up to its cap (2 VMs and 4096 MiB) |
+| `lab` | `bugnet-hostctl lab` on the server | `lab` | The core's root-only socket, with no client certificate, never the network | Its own VMs, up to its cap (2 VMs and 4096 MiB). `Host` answers its own count and the free capacity, with no problem lines. Never `PutGateCertificate` |
 
 - `CreateVM` names the caller's own deployment; any other is `invalid`. A VM's id is `vm-` and the
   first 20 hex of SHA-256 over the identity, the deployment and the create's `key`. A repeat of a
@@ -110,11 +111,12 @@ from, and sees only the VMs it made.
   the chunks, then a `Commit`. Nothing is visible before the commit, and a stream that ends
   without one leaves the old file.
 - `HostRequest.image_version` names the version the caller creates from, so each `SizeState`
-  answers for that version's template.
+  answers for that version's template. An empty `image_version` answers every size not ready and
+  not admitting, so a caller that names no version never reads room.
 - `OpenGate` answers a route token once; the core keeps only its SHA-256. The relay finds the VM
   by `Bugnet-Vm` and checks `Bugnet-Route-Token`.
-- `PutGateCertificate` carries the relay's public certificate and key. A daily router-worker job
-  sends it, so the server never holds the DNS token.
+- `PutGateCertificate` carries the relay's certificate chain and its private key. A daily
+  router-worker job sends it, so the server never holds the DNS token.
 
 Every refusal carries `Refusal{code}` as a Connect error detail. The adapter maps the code alone.
 
@@ -127,6 +129,7 @@ Every refusal carries `Refusal{code}` as a Connect error detail. The adapter map
 | `REFUSAL_CODE_INVALID` | A bad size, path, label, deployment or key | `invalid` |
 | `REFUSAL_CODE_NO_SPACE` | The VM's disk is full | `no_space` |
 | `REFUSAL_CODE_DEPLOYMENT_QUOTA` | The identity is at its VM cap | `quota` |
+| `REFUSAL_CODE_CREATE_FAILED` | A create failed after its record was written, so the core tore it down and ended it `create_failed` | `internal`, unmade |
 
 ## All calls
 

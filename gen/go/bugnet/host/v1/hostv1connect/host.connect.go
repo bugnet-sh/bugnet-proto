@@ -100,7 +100,7 @@ type HostServiceClient interface {
 	OpenWriter(context.Context) *connect.ClientStreamForClient[v1.OpenWriterRequest, v1.OpenWriterResponse]
 	// Reads the server's capacity, clock and problems
 	Host(context.Context, *connect.Request[v1.HostRequest]) (*connect.Response[v1.HostResponse], error)
-	// Hands the relay a new public certificate, for self-client alone
+	// Hands the relay a new certificate and its private key, for self-client alone
 	PutGateCertificate(context.Context, *connect.Request[v1.PutGateCertificateRequest]) (*connect.Response[v1.PutGateCertificateResponse], error)
 }
 
@@ -346,7 +346,7 @@ type HostServiceHandler interface {
 	OpenWriter(context.Context, *connect.ClientStream[v1.OpenWriterRequest]) (*connect.Response[v1.OpenWriterResponse], error)
 	// Reads the server's capacity, clock and problems
 	Host(context.Context, *connect.Request[v1.HostRequest]) (*connect.Response[v1.HostResponse], error)
-	// Hands the relay a new public certificate, for self-client alone
+	// Hands the relay a new certificate and its private key, for self-client alone
 	PutGateCertificate(context.Context, *connect.Request[v1.PutGateCertificateRequest]) (*connect.Response[v1.PutGateCertificateResponse], error)
 }
 

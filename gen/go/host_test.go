@@ -177,11 +177,11 @@ func TestHostEnumValues(t *testing.T) {
 		0: "REFUSAL_CODE_UNSPECIFIED", 1: "REFUSAL_CODE_NO_ROOM", 2: "REFUSAL_CODE_CORDONED",
 		3: "REFUSAL_CODE_TEMPLATE_MISSING", 4: "REFUSAL_CODE_NOT_FOUND",
 		5: "REFUSAL_CODE_INVALID", 6: "REFUSAL_CODE_NO_SPACE",
-		7: "REFUSAL_CODE_DEPLOYMENT_QUOTA",
+		7: "REFUSAL_CODE_DEPLOYMENT_QUOTA", 8: "REFUSAL_CODE_CREATE_FAILED",
 	} {
 		eq(t, value.String(), want)
 	}
-	eq(t, hostv1.RefusalCode_REFUSAL_CODE_DEPLOYMENT_QUOTA.Descriptor().Values().Len(), 8)
+	eq(t, hostv1.RefusalCode_REFUSAL_CODE_CREATE_FAILED.Descriptor().Values().Len(), 9)
 }
 
 func TestHostMessagesRoundTrip(t *testing.T) {
@@ -263,6 +263,7 @@ func TestHostMessagesRoundTrip(t *testing.T) {
 			KeyPem:  []byte("-----BEGIN PRIVATE KEY-----\n"),
 		},
 		&hostv1.Refusal{Code: hostv1.RefusalCode_REFUSAL_CODE_DEPLOYMENT_QUOTA},
+		&hostv1.Refusal{Code: hostv1.RefusalCode_REFUSAL_CODE_CREATE_FAILED},
 	}
 	for _, in := range msgs {
 		if out := roundTrip(t, in); !proto.Equal(in, out) {
@@ -312,20 +313,24 @@ func TestHostProceduresAndFile(t *testing.T) {
 		"/bugnet.host.v1.HostService/PutGateCertificate")
 }
 
-// fakeHost refuses CreateVM as no_room and runs Exec as binary stdout then exit 0
+// fakeHost refuses CreateVM by size and runs Exec as binary stdout then exit 0
 type fakeHost struct {
 	hostv1connect.UnimplementedHostServiceHandler
 }
 
+// CreateVM refuses 2x2 as no_room and every other size as a create that ended create_failed
 func (fakeHost) CreateVM(
-	context.Context, *connect.Request[hostv1.CreateVMRequest],
+	_ context.Context, req *connect.Request[hostv1.CreateVMRequest],
 ) (*connect.Response[hostv1.CreateVMResponse], error) {
-	detail, err := connect.NewErrorDetail(
-		&hostv1.Refusal{Code: hostv1.RefusalCode_REFUSAL_CODE_NO_ROOM})
+	code, rc := connect.CodeInternal, hostv1.RefusalCode_REFUSAL_CODE_CREATE_FAILED
+	if req.Msg.GetSize() == "2x2" {
+		code, rc = connect.CodeResourceExhausted, hostv1.RefusalCode_REFUSAL_CODE_NO_ROOM
+	}
+	detail, err := connect.NewErrorDetail(&hostv1.Refusal{Code: rc})
 	if err != nil {
 		return nil, err
 	}
-	refusal := connect.NewError(connect.CodeResourceExhausted, errors.New("no room"))
+	refusal := connect.NewError(code, errors.New(rc.String()))
 	refusal.AddDetail(detail)
 	return nil, refusal
 }
@@ -352,24 +357,34 @@ func fakeHostClient(t *testing.T) hostv1connect.HostServiceClient {
 }
 
 func TestHostRefusalTravelsAsErrorDetail(t *testing.T) {
-	_, err := fakeHostClient(t).CreateVM(
-		context.Background(), connect.NewRequest(&hostv1.CreateVMRequest{Size: "2x2"}))
-	var ce *connect.Error
-	if !errors.As(err, &ce) {
-		t.Fatalf("got %v, want a connect error", err)
-	}
-	eq(t, ce.Code(), connect.CodeResourceExhausted)
-	var codes []hostv1.RefusalCode
-	for _, d := range ce.Details() {
-		v, err := d.Value()
-		if err != nil {
-			t.Fatal(err)
+	client := fakeHostClient(t)
+	for _, tc := range []struct {
+		size string
+		code connect.Code
+		want hostv1.RefusalCode
+	}{
+		{"2x2", connect.CodeResourceExhausted, hostv1.RefusalCode_REFUSAL_CODE_NO_ROOM},
+		{"4x12", connect.CodeInternal, hostv1.RefusalCode_REFUSAL_CODE_CREATE_FAILED},
+	} {
+		_, err := client.CreateVM(
+			context.Background(), connect.NewRequest(&hostv1.CreateVMRequest{Size: tc.size}))
+		var ce *connect.Error
+		if !errors.As(err, &ce) {
+			t.Fatalf("%s got %v, want a connect error", tc.size, err)
 		}
-		if r, ok := v.(*hostv1.Refusal); ok {
-			codes = append(codes, r.GetCode())
+		eq(t, ce.Code(), tc.code)
+		var codes []hostv1.RefusalCode
+		for _, d := range ce.Details() {
+			v, err := d.Value()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r, ok := v.(*hostv1.Refusal); ok {
+				codes = append(codes, r.GetCode())
+			}
 		}
+		eq(t, codes, []hostv1.RefusalCode{tc.want})
 	}
-	eq(t, codes, []hostv1.RefusalCode{hostv1.RefusalCode_REFUSAL_CODE_NO_ROOM})
 }
 
 func TestHostExecStreamsStdoutThenExit(t *testing.T) {

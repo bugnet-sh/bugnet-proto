@@ -885,11 +885,13 @@ export declare type OpenWriterResponse = Message<"bugnet.host.v1.OpenWriterRespo
 export declare const OpenWriterResponseSchema: GenMessage<OpenWriterResponse>;
 
 /**
+ * An empty image_version answers every size not ready and not admitting
+ *
  * @generated from message bugnet.host.v1.HostRequest
  */
 export declare type HostRequest = Message<"bugnet.host.v1.HostRequest"> & {
   /**
-   * The version the caller's creates name, which each size's template_ready and admits are for
+   * The image version the caller creates from, which template_ready and admits answer for
    *
    * @generated from field: string image_version = 1;
    */
@@ -951,7 +953,7 @@ export declare type HostResponse = Message<"bugnet.host.v1.HostResponse"> & {
   maxVms: number;
 
   /**
-   * Live VMs on the server, the caller's own alone for dev-client
+   * Live VMs on the server, the caller's own alone for any caller but self-client
    *
    * @generated from field: uint32 active = 3;
    */
@@ -1008,7 +1010,7 @@ export declare type HostResponse = Message<"bugnet.host.v1.HostResponse"> & {
   sizes: SizeState[];
 
   /**
-   * Problem lines for the router's monitor, empty for dev-client
+   * Problem lines for the router's monitor, empty for any caller but self-client
    *
    * @generated from field: repeated string problems = 12;
    */
@@ -1188,6 +1190,13 @@ export enum RefusalCode {
    * @generated from enum value: REFUSAL_CODE_DEPLOYMENT_QUOTA = 7;
    */
   DEPLOYMENT_QUOTA = 7,
+
+  /**
+   * The create ended create_failed and left nothing, so the router reads internal and unmade
+   *
+   * @generated from enum value: REFUSAL_CODE_CREATE_FAILED = 8;
+   */
+  CREATE_FAILED = 8,
 }
 
 /**
@@ -1352,7 +1361,7 @@ export declare const HostService: GenService<{
     output: typeof HostResponseSchema;
   },
   /**
-   * Hands the relay a new public certificate, for self-client alone
+   * Hands the relay a new certificate and its private key, for self-client alone
    *
    * @generated from rpc bugnet.host.v1.HostService.PutGateCertificate
    */

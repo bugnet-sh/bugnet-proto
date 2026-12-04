@@ -99,6 +99,8 @@ const (
 	RefusalCode_REFUSAL_CODE_NO_SPACE RefusalCode = 6
 	// The caller identity is at its VM cap
 	RefusalCode_REFUSAL_CODE_DEPLOYMENT_QUOTA RefusalCode = 7
+	// The create ended create_failed and left nothing, so the router reads internal and unmade
+	RefusalCode_REFUSAL_CODE_CREATE_FAILED RefusalCode = 8
 )
 
 // Enum value maps for RefusalCode.
@@ -112,6 +114,7 @@ var (
 		5: "REFUSAL_CODE_INVALID",
 		6: "REFUSAL_CODE_NO_SPACE",
 		7: "REFUSAL_CODE_DEPLOYMENT_QUOTA",
+		8: "REFUSAL_CODE_CREATE_FAILED",
 	}
 	RefusalCode_value = map[string]int32{
 		"REFUSAL_CODE_UNSPECIFIED":      0,
@@ -122,6 +125,7 @@ var (
 		"REFUSAL_CODE_INVALID":          5,
 		"REFUSAL_CODE_NO_SPACE":         6,
 		"REFUSAL_CODE_DEPLOYMENT_QUOTA": 7,
+		"REFUSAL_CODE_CREATE_FAILED":    8,
 	}
 )
 
@@ -2126,9 +2130,10 @@ func (x *OpenWriterResponse) GetEntry() *FileEntry {
 	return nil
 }
 
+// An empty image_version answers every size not ready and not admitting
 type HostRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The version the caller's creates name, which each size's template_ready and admits are for
+	// The image version the caller creates from, which template_ready and admits answer for
 	ImageVersion  string `protobuf:"bytes,1,opt,name=image_version,json=imageVersion,proto3" json:"image_version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2239,7 +2244,7 @@ type HostResponse struct {
 	Now *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=now,proto3" json:"now,omitempty"`
 	// The count cap of VMs on the server
 	MaxVms uint32 `protobuf:"varint,2,opt,name=max_vms,json=maxVms,proto3" json:"max_vms,omitempty"`
-	// Live VMs on the server, the caller's own alone for dev-client
+	// Live VMs on the server, the caller's own alone for any caller but self-client
 	Active       uint32 `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
 	Cordoned     bool   `protobuf:"varint,4,opt,name=cordoned,proto3" json:"cordoned,omitempty"`
 	CordonReason string `protobuf:"bytes,5,opt,name=cordon_reason,json=cordonReason,proto3" json:"cordon_reason,omitempty"`
@@ -2254,7 +2259,7 @@ type HostResponse struct {
 	// The host's CPU pressure, some avg10 in percent
 	CpuSomeAvg10 float64      `protobuf:"fixed64,10,opt,name=cpu_some_avg10,json=cpuSomeAvg10,proto3" json:"cpu_some_avg10,omitempty"`
 	Sizes        []*SizeState `protobuf:"bytes,11,rep,name=sizes,proto3" json:"sizes,omitempty"`
-	// Problem lines for the router's monitor, empty for dev-client
+	// Problem lines for the router's monitor, empty for any caller but self-client
 	Problems []string `protobuf:"bytes,12,rep,name=problems,proto3" json:"problems,omitempty"`
 	// The server's kernel boot id, new after each reboot
 	BootId string `protobuf:"bytes,13,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
@@ -2703,7 +2708,7 @@ const file_bugnet_host_v1_host_proto_rawDesc = "" +
 	"\x11VM_STATE_CREATING\x10\x01\x12\x14\n" +
 	"\x10VM_STATE_RUNNING\x10\x02\x12\x15\n" +
 	"\x11VM_STATE_DEGRADED\x10\x03\x12\x11\n" +
-	"\rVM_STATE_GONE\x10\x04*\xf7\x01\n" +
+	"\rVM_STATE_GONE\x10\x04*\x97\x02\n" +
 	"\vRefusalCode\x12\x1c\n" +
 	"\x18REFUSAL_CODE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14REFUSAL_CODE_NO_ROOM\x10\x01\x12\x19\n" +
@@ -2712,7 +2717,8 @@ const file_bugnet_host_v1_host_proto_rawDesc = "" +
 	"\x16REFUSAL_CODE_NOT_FOUND\x10\x04\x12\x18\n" +
 	"\x14REFUSAL_CODE_INVALID\x10\x05\x12\x19\n" +
 	"\x15REFUSAL_CODE_NO_SPACE\x10\x06\x12!\n" +
-	"\x1dREFUSAL_CODE_DEPLOYMENT_QUOTA\x10\a2\x95\n" +
+	"\x1dREFUSAL_CODE_DEPLOYMENT_QUOTA\x10\a\x12\x1e\n" +
+	"\x1aREFUSAL_CODE_CREATE_FAILED\x10\b2\x95\n" +
 	"\n" +
 	"\vHostService\x12M\n" +
 	"\bCreateVM\x12\x1f.bugnet.host.v1.CreateVMRequest\x1a .bugnet.host.v1.CreateVMResponse\x12G\n" +

@@ -39,7 +39,7 @@ service HostService {
   rpc OpenWriter(stream OpenWriterRequest) returns (OpenWriterResponse);
   // Reads the server's capacity, clock and problems
   rpc Host(HostRequest) returns (HostResponse);
-  // Hands the relay a new public certificate, for self-client alone
+  // Hands the relay a new certificate and its private key, for self-client alone
   rpc PutGateCertificate(PutGateCertificateRequest) returns (PutGateCertificateResponse);
 }
 
@@ -284,8 +284,9 @@ message OpenWriterResponse {
 
 /* Host */
 
+// An empty image_version answers every size not ready and not admitting
 message HostRequest {
-  // The version the caller's creates name, which each size's template_ready and admits are for
+  // The image version the caller creates from, which template_ready and admits answer for
   string image_version = 1;
 }
 
@@ -302,7 +303,7 @@ message HostResponse {
   google.protobuf.Timestamp now = 1;
   // The count cap of VMs on the server
   uint32 max_vms = 2;
-  // Live VMs on the server, the caller's own alone for dev-client
+  // Live VMs on the server, the caller's own alone for any caller but self-client
   uint32 active = 3;
   bool cordoned = 4;
   string cordon_reason = 5;
@@ -317,7 +318,7 @@ message HostResponse {
   // The host's CPU pressure, some avg10 in percent
   double cpu_some_avg10 = 10;
   repeated SizeState sizes = 11;
-  // Problem lines for the router's monitor, empty for dev-client
+  // Problem lines for the router's monitor, empty for any caller but self-client
   repeated string problems = 12;
   // The server's kernel boot id, new after each reboot
   string boot_id = 13;
@@ -351,6 +352,8 @@ enum RefusalCode {
   REFUSAL_CODE_NO_SPACE = 6;
   // The caller identity is at its VM cap
   REFUSAL_CODE_DEPLOYMENT_QUOTA = 7;
+  // The create ended create_failed and left nothing, so the router reads internal and unmade
+  REFUSAL_CODE_CREATE_FAILED = 8;
 }
 
 // Carried as a Connect error detail on each refusal of the daemon
