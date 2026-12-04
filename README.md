@@ -78,6 +78,56 @@ with its client certificate and no bearer token. Payments owns the file. The Go 
 | `ReserveAndSign` | Checks a seller's 402, reserves the amount and signs the transfer |
 | `ReportOutcome` | Reports the seller's answer to a paid attempt, as hints only |
 
+### The host daemon
+
+`proto/bugnet/host/v1/host.proto`, in package `bugnet.host.v1`, holds `HostService`. The
+`bugnet-host` core serves it on Bugnet's own sandbox server, the router's `self` provider, over
+HTTP/2 and TLS 1.3. The daemon lives in bugnet-router's `host` module, and the router's `self`
+adapter is its client. The Go code is in `gen/go/bugnet/host/v1` (package `hostv1`, with
+`hostv1connect`). The file imports no other Bugnet file.
+
+No call sends a bearer token. Each caller shows a client certificate from the daemon's own CA, and
+the daemon's `host.toml` pins each identity's certificate SHA-256, so a certificate the CA signed
+but no pin names is refused. Each identity is bound to one deployment and to where it may call
+from, and sees only the VMs it made.
+
+| Identity | Caller | Deployment | Reaches the core from | Rights |
+| --- | --- | --- | --- | --- |
+| `self-client` | router-api and router-worker, through the `self` adapter | `main` | The production VPS's address alone | Every call. `Host` answers for the whole server, problem lines included |
+| `dev-client` | The router's live tests | `dev` | A live `dev_sources` entry alone | Its own VMs, up to its cap in `host.toml` (2). `Host` answers its own count and the free capacity, with no problem lines. Never `PutGateCertificate` |
+| `lab` | `bugnet-hostctl lab` on the server | `lab` | The core's root-only socket, never the network | Its own VMs, up to its cap (2 VMs and 4096 MiB) |
+
+- `CreateVM` names the caller's own deployment; any other is `invalid`. A VM's id is `vm-` and the
+  first 20 hex of SHA-256 over the identity, the deployment and the create's `key`. A repeat of a
+  key answers the first VM, or its tombstone, and two identities never reach one id.
+- `ListVMs` leaves tombstones out. `GetVM` reads a tombstone as `VM_STATE_GONE` with its
+  `end_reason` and `ended_at`. A paused idle VM reads `VM_STATE_RUNNING`.
+- `SetLifetime.until`, `drain_by` and `Host.now` are absolute times on the server's clock. The
+  router compares `now` with its own clock.
+- `Exec` and `OpenReader` stream from the server, `OpenWriter` from the client. `Exec` sends
+  stdout bytes as produced, then one `exit_code`, and drops stderr. `OpenReader` sends the file's
+  `FileEntry` at open first, then its bytes up to that size. `OpenWriter` sends a `WriterHeader`,
+  the chunks, then a `Commit`. Nothing is visible before the commit, and a stream that ends
+  without one leaves the old file.
+- `HostRequest.image_version` names the version the caller creates from, so each `SizeState`
+  answers for that version's template.
+- `OpenGate` answers a route token once; the core keeps only its SHA-256. The relay finds the VM
+  by `Bugnet-Vm` and checks `Bugnet-Route-Token`.
+- `PutGateCertificate` carries the relay's public certificate and key. A daily router-worker job
+  sends it, so the server never holds the DNS token.
+
+Every refusal carries `Refusal{code}` as a Connect error detail. The adapter maps the code alone.
+
+| `RefusalCode` | When | The `self` adapter's error |
+| --- | --- | --- |
+| `REFUSAL_CODE_NO_ROOM` | Admission refused the start, or its lifetime would pass `drain_by` | `capacity`, may fail over, unmade |
+| `REFUSAL_CODE_CORDONED` | The server is cordoned | `capacity`, may fail over, unmade |
+| `REFUSAL_CODE_TEMPLATE_MISSING` | No template of the size at `image_version` | `capacity`, may fail over, unmade |
+| `REFUSAL_CODE_NOT_FOUND` | The caller has no such VM, or the call needs a live one | `not_found` |
+| `REFUSAL_CODE_INVALID` | A bad size, path, label, deployment or key | `invalid` |
+| `REFUSAL_CODE_NO_SPACE` | The VM's disk is full | `no_space` |
+| `REFUSAL_CODE_DEPLOYMENT_QUOTA` | The identity is at its VM cap | `quota` |
+
 ## All calls
 
 Every call in the `.proto` files, by service. The file is the source of truth; the tables above
@@ -86,6 +136,7 @@ explain only some calls.
 | Service | Calls | Names |
 | --- | --- | --- |
 | `X402SignerService` | 2 | `ReserveAndSign`, `ReportOutcome` |
+| `HostService` | 16 | `CreateVM`, `WaitVM`, `GetVM`, `ListVMs`, `DestroyVM`, `SetLifetime`, `OpenGate`, `Exec`, `ReadFile`, `WriteFile`, `ListFiles`, `StatFile`, `OpenReader`, `OpenWriter`, `Host`, `PutGateCertificate` |
 | `EdgeService` | 10 | `ResolvePreview`, `RepairPreview`, `OpenTransfer`, `ReadTransfer`, `WriteTransfer`, `EndTransfer`, `DeliverHook`, `ReportEdgeUsage`, `CheckEdgeLeases`, `WatchEdgeEvents` |
 | `SecretsRouteService` | 4 | `GetSecretLink`, `SubmitSecretLink`, `GetBridgeSealingKey`, `PutBridgeSecret` |
 | `SshGatewayService` | 8 | `AuthorizeSshKey`, `AcquireSshConnection`, `RenewSshConnection`, `ReleaseSshConnection`, `OpenSshUpstream`, `CheckSshGrants`, `ReportSshUsage`, `WatchSshEvents` |
@@ -117,9 +168,9 @@ Every service builds from these files, so a change reaches all of them. Follow t
 3. Regenerate the Go and TypeScript code with `make generate` (see "Generating" and "TypeScript").
    Run `pnpm install` first. Commit the files under `gen/`.
 4. Run `make test`, `make lint` and `make build`. Check that the test vectors still pass.
-5. Rebuild each consumer from a checkout that holds the new contract: `bugnet-router` and
-   `bugnet-edges` (Go), then `bugnet-gateway` and `bugnet-payments` (TypeScript, through the
-   `@bugnet/proto` link). `bugnet-run` does not import this package.
+5. Rebuild each consumer from a checkout that holds the new contract: `bugnet-router` with its
+   `host` module and `bugnet-edges` (Go), then `bugnet-gateway` and `bugnet-payments`
+   (TypeScript, through the `@bugnet/proto` link). `bugnet-run` does not import this package.
 6. Deploy the receiving side before the sending side, so a peer never gets a field it does not
    know.
 
@@ -143,9 +194,9 @@ a later 2.x beside it.
 | `@bugnet/proto/payments/v1/x402` | `x402.proto`, with `X402SignerService` | Payments |
 | `@bugnet/proto/vectors/x402/<file>` | One x402 test vector file | The MCP gateway |
 
-`gen/ts` also holds `edge.proto` and `operator.proto`, since `buf generate` runs every plugin on
-every file. The package exports neither, because only Go programs call those services. Use the
-package from a sibling checkout:
+`gen/ts` also holds `edge.proto`, `operator.proto` and `host.proto`, since `buf generate` runs
+every plugin on every file. The package exports none of them, because only Go programs call those
+services. Use the package from a sibling checkout:
 
 ```json
 "dependencies": {
