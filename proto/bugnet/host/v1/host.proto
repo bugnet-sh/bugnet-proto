@@ -1,0 +1,362 @@
+syntax = "proto3";
+
+package bugnet.host.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/bugnet-sh/bugnet-proto/gen/go/bugnet/host/v1;hostv1";
+
+// Served by the bugnet-host core over mutual TLS, each caller known by its pinned certificate
+service HostService {
+  // Restores a VM and answers once its agent answers, or the caller's VM already made for key
+  rpc CreateVM(CreateVMRequest) returns (CreateVMResponse);
+  // Waits until the VM runs, not_found once it is gone
+  rpc WaitVM(WaitVMRequest) returns (WaitVMResponse);
+  // Reads one of the caller's VMs, a tombstone as gone
+  rpc GetVM(GetVMRequest) returns (GetVMResponse);
+  // Lists the caller's live VMs that carry every selector label, tombstones left out
+  rpc ListVMs(ListVMsRequest) returns (ListVMsResponse);
+  // Ends the VM as destroyed and answers without error when it is already gone
+  rpc DestroyVM(DestroyVMRequest) returns (DestroyVMResponse);
+  // Moves the time the core ends the VM as lifetime
+  rpc SetLifetime(SetLifetimeRequest) returns (SetLifetimeResponse);
+  // Answers a new route token that takes the relay to the VM's gate
+  rpc OpenGate(OpenGateRequest) returns (OpenGateResponse);
+  // Streams the command's stdout as produced, then its exit code
+  rpc Exec(ExecRequest) returns (stream ExecResponse);
+  // Reads up to length bytes at offset
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  // Replaces a file by rename, making its parents
+  rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
+  // Lists a directory down to depth levels
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+  // Describes one path without following a final symlink
+  rpc StatFile(StatFileRequest) returns (StatFileResponse);
+  // Streams a regular file from offset to the size it had when opened
+  rpc OpenReader(OpenReaderRequest) returns (stream OpenReaderResponse);
+  // Streams a new file that replaces the path only at its commit
+  rpc OpenWriter(stream OpenWriterRequest) returns (OpenWriterResponse);
+  // Reads the server's capacity, clock and problems
+  rpc Host(HostRequest) returns (HostResponse);
+  // Hands the relay a new certificate and its private key, for self-client alone
+  rpc PutGateCertificate(PutGateCertificateRequest) returns (PutGateCertificateResponse);
+}
+
+/* VMs */
+
+enum VMState {
+  VM_STATE_UNSPECIFIED = 0;
+  // Restoring, before its agent first answers
+  VM_STATE_CREATING = 1;
+  // Its agent answers, also while the core keeps it paused for being idle
+  VM_STATE_RUNNING = 2;
+  // Its VMM lives but its agent stopped answering the core's pings
+  VM_STATE_DEGRADED = 3;
+  // Ended, its record kept as a tombstone
+  VM_STATE_GONE = 4;
+}
+
+message VM {
+  // vm- and 20 hex of SHA-256 over the caller identity, the deployment and the key
+  string id = 1;
+  VMState state = 2;
+  map<string, string> labels = 3;
+  string size = 4;
+  string image_version = 5;
+  google.protobuf.Timestamp created_at = 6;
+  // When the core ends the VM as lifetime
+  google.protobuf.Timestamp expires_at = 7;
+  // The daemon's reason a gone VM ended, such as lifetime or guest_exit, empty while it lives
+  string end_reason = 8;
+  // When a gone VM ended, the last heartbeat for host_reboot and daemon_lost
+  google.protobuf.Timestamp ended_at = 9;
+  // The agent's last answer to the core's ping, unset before the first
+  google.protobuf.Timestamp last_ping = 10;
+}
+
+// All a restricted package's VM may reach, as the router's provider.EgressAllow
+message EgressAllow {
+  // The package's hosts and the egress proxy's name
+  repeated string hosts = 1;
+  // The egress proxy's addresses as text
+  repeated string proxy = 2;
+}
+
+message CreateVMRequest {
+  // The caller's idempotency key, one VM per caller identity, deployment and key
+  string key = 1;
+  // The caller identity's own deployment, main, dev or lab
+  string deployment = 2;
+  // A size name of the daemon's settings, such as 2x2
+  string size = 3;
+  map<string, string> labels = 4;
+  // From the VM's creation to when the core ends it as lifetime
+  google.protobuf.Duration lifetime = 5;
+  // The template version to restore from, such as 2026.12.1
+  string image_version = 6;
+  // Unset leaves the VM's egress open
+  EgressAllow egress = 7;
+}
+
+message CreateVMResponse {
+  VM vm = 1;
+}
+
+message WaitVMRequest {
+  string id = 1;
+}
+
+message WaitVMResponse {
+  VM vm = 1;
+}
+
+message GetVMRequest {
+  string id = 1;
+}
+
+message GetVMResponse {
+  VM vm = 1;
+}
+
+message ListVMsRequest {
+  // Labels a listed VM carries every one of, empty listing all the caller's live VMs
+  map<string, string> selector = 1;
+  // Empty for the first page
+  string page_token = 2;
+  // At most this many VMs a page, 0 for the daemon's default
+  uint32 page_size = 3;
+}
+
+message ListVMsResponse {
+  repeated VM vms = 1;
+  // Empty on the last page
+  string next_page_token = 2;
+}
+
+message DestroyVMRequest {
+  string id = 1;
+}
+
+message DestroyVMResponse {}
+
+message SetLifetimeRequest {
+  string id = 1;
+  // An absolute time on the server's clock
+  google.protobuf.Timestamp until = 2;
+}
+
+message SetLifetimeResponse {}
+
+message OpenGateRequest {
+  string id = 1;
+  // The port the gate listens on inside the VM
+  uint32 port = 2;
+}
+
+message OpenGateResponse {
+  // Sent as Bugnet-Route-Token, answered once, the core keeps only its SHA-256
+  string route_token = 1;
+}
+
+/* Exec and files */
+
+message ExecRequest {
+  string id = 1;
+  // Run directly with no shell
+  repeated string argv = 2;
+  string cwd = 3;
+  map<string, string> env = 4;
+}
+
+message ExecResponse {
+  oneof frame {
+    // Stdout bytes as produced, stderr dropped
+    bytes stdout = 1;
+    // The last message, once the command ended
+    int32 exit_code = 2;
+  }
+}
+
+message ReadFileRequest {
+  string id = 1;
+  string path = 2;
+  uint64 offset = 3;
+  uint32 length = 4;
+}
+
+message ReadFileResponse {
+  bytes data = 1;
+  // The bytes read reach the end of the file
+  bool eof = 2;
+}
+
+message WriteFileRequest {
+  string id = 1;
+  string path = 2;
+  bytes data = 3;
+  // Permission bits, set exactly
+  uint32 mode = 4;
+}
+
+message WriteFileResponse {}
+
+message FileEntry {
+  string path = 1;
+  uint64 size = 2;
+  bool is_dir = 3;
+  // A regular file, false for directories, symlinks, devices, FIFOs and sockets
+  bool regular = 4;
+  // Go fs.FileMode bits, the type bits included
+  uint32 mode = 5;
+  google.protobuf.Timestamp modified = 6;
+}
+
+message ListFilesRequest {
+  string id = 1;
+  string path = 2;
+  // Levels below path, 1 listing its children alone
+  uint32 depth = 3;
+  // At most this many entries, more setting truncated
+  uint32 limit = 4;
+}
+
+message ListFilesResponse {
+  repeated FileEntry entries = 1;
+  bool truncated = 2;
+}
+
+message StatFileRequest {
+  string id = 1;
+  string path = 2;
+}
+
+message StatFileResponse {
+  FileEntry entry = 1;
+}
+
+message OpenReaderRequest {
+  string id = 1;
+  string path = 2;
+  uint64 offset = 3;
+}
+
+message OpenReaderResponse {
+  oneof frame {
+    // The first message, the file as opened, whose size the data ends at
+    FileEntry entry = 1;
+    // The file's bytes from offset, in order
+    bytes data = 2;
+  }
+}
+
+// The first message of an OpenWriter stream
+message WriterHeader {
+  string id = 1;
+  string path = 2;
+  // The exact byte count of the chunks together
+  uint64 size = 3;
+  // Permission bits, set exactly
+  uint32 mode = 4;
+  // The caller's expected SHA-256, empty when it gave none
+  bytes sha256 = 5;
+}
+
+// The last message of an OpenWriter stream, which replaces the path
+message Commit {
+  // The SHA-256 of the bytes sent
+  bytes sha256 = 1;
+}
+
+message OpenWriterRequest {
+  oneof frame {
+    WriterHeader header = 1;
+    // The file's bytes in order, after the header
+    bytes chunk = 2;
+    Commit commit = 3;
+  }
+}
+
+message OpenWriterResponse {
+  // The file as committed
+  FileEntry entry = 1;
+}
+
+/* Host */
+
+// An empty image_version answers every size not ready and not admitting
+message HostRequest {
+  // The image version the caller creates from, which template_ready and admits answer for
+  string image_version = 1;
+}
+
+message SizeState {
+  string name = 1;
+  // The size's template of the asked image version is ready to restore from
+  bool template_ready = 2;
+  // A create of this size would pass the checks and admission now
+  bool admits = 3;
+}
+
+message HostResponse {
+  // The server's clock, which the router compares with its own
+  google.protobuf.Timestamp now = 1;
+  // The count cap of VMs on the server
+  uint32 max_vms = 2;
+  // Live VMs on the server, the caller's own alone for any caller but self-client
+  uint32 active = 3;
+  bool cordoned = 4;
+  string cordon_reason = 5;
+  // No VM may live past it while set, unset for none
+  google.protobuf.Timestamp drain_by = 6;
+  // The sandbox memory budget
+  int64 budget_mib = 7;
+  // What the VMs use by their cgroups, starting charges in flight included
+  int64 used_mib = 8;
+  // The host's MemAvailable
+  int64 mem_available_mib = 9;
+  // The host's CPU pressure, some avg10 in percent
+  double cpu_some_avg10 = 10;
+  repeated SizeState sizes = 11;
+  // Problem lines for the router's monitor, empty for any caller but self-client
+  repeated string problems = 12;
+  // The server's kernel boot id, new after each reboot
+  string boot_id = 13;
+  // The daemon's release version
+  string version = 14;
+}
+
+message PutGateCertificateRequest {
+  // The relay's certificate chain in PEM, leaf first
+  bytes cert_pem = 1;
+  // The certificate's private key in PEM
+  bytes key_pem = 2;
+}
+
+message PutGateCertificateResponse {}
+
+/* Refusals */
+
+enum RefusalCode {
+  REFUSAL_CODE_UNSPECIFIED = 0;
+  // Admission refused the start, or its lifetime would pass drain_by
+  REFUSAL_CODE_NO_ROOM = 1;
+  REFUSAL_CODE_CORDONED = 2;
+  // No template of the size at the image version
+  REFUSAL_CODE_TEMPLATE_MISSING = 3;
+  // The caller has no such VM, or the call needs a live one
+  REFUSAL_CODE_NOT_FOUND = 4;
+  // A bad size, path, label, deployment or key
+  REFUSAL_CODE_INVALID = 5;
+  // The VM's disk is full
+  REFUSAL_CODE_NO_SPACE = 6;
+  // The caller identity is at its VM cap
+  REFUSAL_CODE_DEPLOYMENT_QUOTA = 7;
+  // The create ended create_failed and left nothing, so the router reads internal and unmade
+  REFUSAL_CODE_CREATE_FAILED = 8;
+}
+
+// Carried as a Connect error detail on each refusal of the daemon
+message Refusal {
+  RefusalCode code = 1;
+}
